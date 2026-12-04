@@ -1,29 +1,138 @@
 import { sampleCurve, segmentAt } from "../audio-data";
 import { timbreBrightness } from "./effects";
+import { defineParam } from "./parameters";
 import { currentEnergy, PresetFrame } from "./types";
 
 // Moments come from `findMoments` (track-structure.ts), not from the section list.
-// Lead before the boundary: covers the eased chase, the frame and the audible attack.
-const IMPACT_LEAD_SEC = 0.12;
-// how far ahead to look for one. Beyond this it is not anticipation, it is just knowing the track
-const IMPACT_HORIZON_SEC = 25;
 // Drop envelopes are functions of `timeToImpact` (moments are known at load): frame-rate independent, peaking on the moment.
 // 3t^2-2t^3: zero slope at both ends, so nothing this shapes can start or stop abruptly
 const smoothstep = (t: number) => {
 	const u = Math.max(0, Math.min(1, t));
 	return u * u * (3 - 2 * u);
 };
-// The wind-up before a drop lasts as long as the music's own lead-in; no fixed floor.
-const WINDUP_SPAN_MIN = 0.2; //1.2;   // seconds of wind-up before the drop, at least
-const WINDUP_SPAN_MAX = 0.7; //7;     // and at most - a run-up longer than this stops reading as one
-const WINDUP_HOLD = 0.9; //1.9;       // the wind-up holds this long after the drop instead of dropping out
-// Between tracks the level breathes out to GAP_REST; after GAP_HOLD seconds with no analysis the fallback pulse takes over.
-const GAP_REST = 0.12;
-const GAP_HOLD = 3;
-// how long the level takes to come round to a new track's own, seconds
-const JOIN_SECONDS = 1.5;
-const IMPACT_RISE = 0.1; //0.7;       // brightness swells for this long into the moment
-const IMPACT_FALL = 0.1; //1.8;       // and falls away over this long after it
+
+// @what - how early a hit is felt, in seconds
+// @why - higher makes the swell begin sooner; zero waits until the hit itself
+// was 0.12
+const impactLead = defineParam({
+	key: "impactLead",
+	group: "Moments",
+	label: "how early a hit is felt",
+	hint: "Seconds before a drop the picture starts to react. Higher makes the swell begin sooner; zero waits until the hit.",
+	def: 0.12,
+	min: 0,
+	max: 2,
+	step: 0.01
+});
+// @what - how far ahead a coming hit still counts, in seconds
+// @why - past this the picture does not brace; it would just be knowing the track
+// was 25
+const impactHorizon = defineParam({
+	key: "impactHorizon",
+	group: "Moments",
+	label: "how far ahead a hit counts",
+	hint: "How many seconds ahead a coming drop still counts. Higher lets the picture brace for hits that are still far off; zero only notices one as it arrives.",
+	def: 25,
+	min: 0,
+	max: 60,
+	step: 0.5
+});
+// The wind-up before a drop lasts as long as the music's own lead-in, clamped to these.
+// @why - a longer floor makes every drop crouch sooner; a short one waits until the music is already leaning in
+// was 1.2
+const windupMin = defineParam({
+	key: "windupMin",
+	group: "Moments",
+	label: "shortest wind-up",
+	hint: "Shortest crouch before a drop, in seconds. Higher makes every hit pull the picture in sooner, even when the music's own lead-in is brief.",
+	def: 0.2, //1.2
+	min: 0,
+	max: 8,
+	step: 0.05
+});
+// @why - a longer cap lets a long run-up keep crouching; past it the run-up stops reading as one gesture
+// was 7
+const windupMax = defineParam({
+	key: "windupMax",
+	group: "Moments",
+	label: "longest wind-up",
+	hint: "Longest crouch before a drop, in seconds. Higher lets a long build keep pulling the picture in; lower cuts that crouch off early.",
+	def: 0.7, //7
+	min: 0,
+	max: 15,
+	step: 0.05
+});
+// @why - after the drop the brace stays this long instead of snapping back
+// was 1.9
+const windupHold = defineParam({
+	key: "windupHold",
+	group: "Moments",
+	label: "wind-up holds after the drop",
+	hint: "How long the crouch stays after the drop, in seconds. Higher leaves the picture braced; zero lets it spring back on the hit.",
+	def: 0.9, //1.9
+	min: 0,
+	max: 8,
+	step: 0.05
+});
+// @what - the level the picture sinks to between tracks
+// @why - higher keeps a glow in the gap; zero goes dark until the next song
+const gapRest = defineParam({
+	key: "gapRest",
+	group: "Moments",
+	label: "rest between tracks",
+	hint: "How bright the picture stays in the gap before the next song. Higher leaves a glow; zero goes dark.",
+	def: 0.12,
+	min: 0,
+	max: 1,
+	step: 0.01
+});
+// @why - after this many seconds with no analysis, the quiet fallback pulse takes over
+const gapHold = defineParam({
+	key: "gapHold",
+	group: "Moments",
+	label: "wait before the fallback pulse",
+	hint: "Seconds with no analysis before the quiet pulse takes over. Higher keeps the rest longer; lower starts the pulse sooner.",
+	def: 3,
+	min: 0,
+	max: 20,
+	step: 0.1
+});
+// @what - seconds for a new track's level to take over
+// @why - higher makes the picture ease into the new song; a short join snaps to it
+const joinSeconds = defineParam({
+	key: "joinSeconds",
+	group: "Moments",
+	label: "new track takes over",
+	hint: "How long a new song takes to take over the level, in seconds. Higher eases the picture across; lower snaps to the new song.",
+	def: 1.5,
+	min: 0.05,
+	max: 10,
+	step: 0.05
+});
+// @why - the brightness swells for this long up to the hit, so the peak lands on it
+// was 0.7
+const impactRise = defineParam({
+	key: "impactRise",
+	group: "Moments",
+	label: "swell into a hit",
+	hint: "How long the brightness swells up to a hit, in seconds. Higher starts the bloom earlier; a short rise makes the hit pop.",
+	def: 0.1, //0.7
+	min: 0.02,
+	max: 4,
+	step: 0.01
+});
+// @why - after the hit the brightness falls away over this long
+// was 1.8
+const impactFall = defineParam({
+	key: "impactFall",
+	group: "Moments",
+	label: "fall after a hit",
+	hint: "How long the brightness takes to fall after a hit, in seconds. Higher leaves the bloom hanging; a short fall cuts it off.",
+	def: 0.1, //1.8
+	min: 0.02,
+	max: 6,
+	step: 0.01
+});
 
 // Shared plumbing for the presets: the Conductor turns a frame's audio analysis into eased signals.
 
@@ -101,14 +210,14 @@ export function createConductor() {
 			const half = (audio.tempo > 40 ? 60 / audio.tempo : 0.5) * 0.75;
 			let sum = 0;
 			for (let k = -3; k <= 3; k++) sum += sampleCurve(audio.loudnessCurve, progressSec + (half * k) / 3);
-			// a new track is joined over JOIN_SECONDS from wherever the picture was
+			// a new track is joined over joinSeconds from wherever the picture was
 			if (audio.loudnessCurve !== joinedCurve) {
 				joinedCurve = audio.loudnessCurve;
 				join = 0;
 				heldLevel = loudness;
 			}
 			gap = 0;
-			join = Math.min(1, join + dt / JOIN_SECONDS);
+			join = Math.min(1, join + dt / joinSeconds());
 			const k = smoothstep(join);
 			loudness = heldLevel + (sum / 7 - heldLevel) * k;
 			energy = heldLevel + (energy - heldLevel) * k;
@@ -117,8 +226,8 @@ export function createConductor() {
 			gap += dt;
 			// waiting for the next track's analysis the picture breathes out; only a track that turns out
 			// to have none at all gets the fallback pulse
-			if (gap < GAP_HOLD) {
-				loudness += (GAP_REST - loudness) * Math.min(1, 1.5 * dt);
+			if (gap < gapHold()) {
+				loudness += (gapRest() - loudness) * Math.min(1, 1.5 * dt);
 				energy = loudness;
 			} else loudness += (energy - loudness) * Math.min(1, 1.6 * dt);
 		}
@@ -156,7 +265,7 @@ export function createConductor() {
 
 		// ---- looking forward ---------------------------------------------------------------------
 		// evaluated slightly ahead of the clock so the release arrives with the downbeat
-		const lookAt = progressSec + IMPACT_LEAD_SEC;
+		const lookAt = progressSec + impactLead();
 		// a dozen moments at most per track, so a plain scan is fine
 		const moments = audio?.moments ?? [];
 		let timeToImpact: number | null = null;
@@ -165,7 +274,7 @@ export function createConductor() {
 		let dipTarget = 0;
 		for (const moment of moments) {
 			if (moment.t <= lookAt) continue;
-			if (moment.t - lookAt <= IMPACT_HORIZON_SEC) {
+			if (moment.t - lookAt <= impactHorizon()) {
 				timeToImpact = moment.t - lookAt;
 				impactSize = moment.size;
 				leadSeconds = moment.leadSeconds;
@@ -187,12 +296,12 @@ export function createConductor() {
 
 		// The release: rises into the moment so its peak lands on it, falls after; no instant in it.
 		const impactBefore =
-			timeToImpact !== null && timeToImpact < IMPACT_RISE
-				? smoothstep(1 - timeToImpact / IMPACT_RISE) * impactSize
+			timeToImpact !== null && timeToImpact < impactRise()
+				? smoothstep(1 - timeToImpact / impactRise()) * impactSize
 				: 0;
 		const impactAfter =
-			sinceMoment !== null && sinceMoment >= 0 && sinceMoment < IMPACT_FALL
-				? Math.pow(1 - sinceMoment / IMPACT_FALL, 1.6) * lastMomentSize
+			sinceMoment !== null && sinceMoment >= 0 && sinceMoment < impactFall()
+				? Math.pow(1 - sinceMoment / impactFall(), 1.6) * lastMomentSize
 				: 0;
 		impact = Math.max(impactBefore, impactAfter);
 
@@ -204,8 +313,8 @@ export function createConductor() {
 		anticipation +=
 			(anticipationTarget - anticipation) * Math.min(1, (anticipationTarget > anticipation ? 3 : 9) * dt);
 
-		// Acceleration: gentle at first, hardest in the last second, held for WINDUP_HOLD after the drop so it does not step down.
-		const windupSpan = Math.max(WINDUP_SPAN_MIN, Math.min(WINDUP_SPAN_MAX, leadSeconds));
+		// Acceleration: gentle at first, hardest in the last second, held for windupHold after the drop so it does not step down.
+		const windupSpan = Math.max(windupMin(), Math.min(windupMax(), leadSeconds));
 		// Gated by the loudness of the approach (2 s follower) relative to this track's median: ungated, wind-up follows moment
 		// size, which correlates with silence, and the field races through quiet passages (docs/DATA.md 3.3).
 		const windupAllowance = Math.min(1, approachEnergy / Math.max(0.08, curveMedian * 0.75));
@@ -214,8 +323,8 @@ export function createConductor() {
 				? Math.pow(1 - timeToImpact / windupSpan, 1.25) * impactSize * windupAllowance
 				: 0;
 		const windupAfter =
-			sinceMoment !== null && sinceMoment >= 0 && sinceMoment < WINDUP_HOLD
-				? smoothstep(1 - sinceMoment / WINDUP_HOLD) * lastMomentSize
+			sinceMoment !== null && sinceMoment >= 0 && sinceMoment < windupHold()
+				? smoothstep(1 - sinceMoment / windupHold()) * lastMomentSize
 				: 0;
 		windup = Math.max(windupBefore, windupAfter);
 		// eased only enough not to step when one moment's description replaces another's

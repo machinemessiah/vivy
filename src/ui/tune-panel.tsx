@@ -2,12 +2,13 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FRAME_RATES, frameRate, setFrameRate } from "../frame-rate";
 import { t, tr } from "./text";
 import { Knob, movedText, resetKnobs, setKnob, toggleFeature, tuningOf } from "../presets/tune";
-import { ColourSection, LyricsSection, PictureSection } from "./colour-panel";
+import { ColourSection, PictureSection } from "./colour-panel";
 import { IconButton, ICON_CLOSE, ICON_COPY, ICON_RESET } from "./icons";
 import { columnSpans, labelIsWide, RangeControl } from "./range-control";
+import { paramsFor, paramValue, resetParams, setParam } from "../presets/parameters";
 
-type Tab = "preset" | "colour" | "picture" | "lyrics";
-const TABS: Tab[] = ["preset", "colour", "picture", "lyrics"];
+type Tab = "preset" | "colour" | "picture" | "parameters";
+const TABS: Tab[] = ["preset", "colour", "picture", "parameters"];
 
 // The knobs panel (T), in tabs. Preset: the preset on screen's numbers as sliders, double-click a name
 // to reset it, "Copy" puts the moved values on the clipboard, to become the new defaults in tune(...).
@@ -118,8 +119,8 @@ export function TunePanel({ presetId, onClose }: { presetId: string; onClose: ()
 				value={value}
 				min={k.min}
 				max={k.max}
-				step={by || range / 400}
-				coarse={by || range / 40}
+				step={k.step ? k.step : by || range / 400}
+				coarse={k.step ? k.step * 1 : by || range / 40}
 				def={k.def}
 				display={by ? String(Math.round(value)) : String(+value.toPrecision(3))}
 				span={span}
@@ -191,6 +192,46 @@ export function TunePanel({ presetId, onClose }: { presetId: string; onClose: ()
 		}
 		return sections;
 	};
+	const parameters = () => {
+		const order: string[] = [];
+		const buckets = new Map<string, ReturnType<typeof paramsFor>>();
+		for (const p of paramsFor(presetId)) {
+			if (!buckets.has(p.group)) {
+				order.push(p.group);
+				buckets.set(p.group, []);
+			}
+			buckets.get(p.group)!.push(p);
+		}
+		return order.map(name => {
+			const items = buckets.get(name)!;
+			const spans = columnSpans(items.map(p => labelIsWide(p.label)));
+			return groupSection(
+				name,
+				name,
+				true,
+				items.map((p, i) => {
+					const value = paramValue(p.key);
+					return (
+						<RangeControl
+							key={p.key}
+							label={p.label}
+							value={value}
+							min={p.min}
+							max={p.max}
+							step={p.step}
+							coarse={p.step * 1}
+							def={p.def}
+							display={p.step >= 1 ? String(Math.round(value)) : String(+value.toPrecision(3))}
+							span={spans[i] as 1 | 2}
+							onChange={n => (setParam(p.key, n), refresh())}
+							onEnter={row => explain(p.hint, `default ${+p.def.toPrecision(3)}`, row)}
+							onLeave={() => setHint(null)}
+						/>
+					);
+				})
+			);
+		});
+	};
 	return (
 		<>
 			<div className="vivy-tune" ref={panelRef} onMouseDown={e => e.stopPropagation()} onScroll={() => (setHint(null), measureBar())}>
@@ -203,12 +244,15 @@ export function TunePanel({ presetId, onClose }: { presetId: string; onClose: ()
 								<IconButton small label={t("panel.reset")} icon={ICON_RESET} onClick={() => (resetKnobs(presetId), refresh())} />
 							</>
 						) : null}
+						{tab === "parameters" ? (
+							<IconButton small label={t("panel.reset")} icon={ICON_RESET} onClick={() => (resetParams(), refresh())} />
+						) : null}
 						<IconButton small label={t("panel.close")} icon={ICON_CLOSE} onClick={onClose} />
 					</div>
 					<div className="vivy-seg vivy-tabs" role="tablist">
 						{TABS.map(id => (
 							<button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => chooseTab(id)}>
-								{t(`tab.${id}`)}
+								{id === "parameters" ? "Parameters" : t(`tab.${id}`)}
 							</button>
 						))}
 					</div>
@@ -242,7 +286,7 @@ export function TunePanel({ presetId, onClose }: { presetId: string; onClose: ()
 						</div>
 					</>
 				) : null}
-				{tab === "lyrics" ? <LyricsSection explain={(text, row) => explain(text, "", row)} unexplain={() => setHint(null)} /> : null}
+				{tab === "parameters" ? parameters() : null}
 			</div>
 			{bar ? <div className="vivy-tune-bar" style={{ top: bar.top, height: bar.height, right: bar.right }} /> : null}
 			{hint ? (

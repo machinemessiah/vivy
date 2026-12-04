@@ -186,7 +186,7 @@ export function ColourSection({ presetId, panel, explain, unexplain }: {
 							onClick={e => open(i, e.currentTarget)}
 						/>
 					))}
-					{stops.length < 3 ? (
+					{stops.length < 9 ? (
 						<button
 							className="vivy-swatch add"
 							title={t("colour.add")}

@@ -2,7 +2,7 @@
 // A ring is one sound (height: loudness, shape: harmony in fifths, equally around the turn),
 // depth is time, the bright ring is "now", echoes are afterimages of sounds. The center is the horizon:
 // what is coming shrinks toward it, what has played grows toward the edge of the screen.
-// Keys 1-9 toggle the first extras (FEATURES). The filled line and the dust-count switch are panel-only.
+// Keys 1-9 toggle the first extras (FEATURES). The filled line, the dust-count switch and the thickness switch are panel-only.
 // Rings are drawn far to near, each filled between its baseline and its crest.
 import { createNoise2D } from "simplex-noise";
 import { createGlow, createKeyHue, keyHueAt } from "./effects";
@@ -11,6 +11,7 @@ import { accentLightness, colourSettings, familyHue, GREY, hslToRgb, palette, pa
 import { rankOf, sampleCurve, segmentAt, TrackAudioData } from "../audio-data";
 import { Preset, PresetDefinition, rgbString } from "./types";
 import { toggleFeature, tune, tuneFeatures, tuneVersion } from "./tune";
+import { defineParam, paramVersion } from "./parameters";
 import { setCanvasHoles } from "../ui/picture";
 
 // ---- the extras, in the order of their keys ---------------------------------------------------------
@@ -27,7 +28,9 @@ const FEATURES = {
 	// off: the current moment stays a stroke, and LINE sets its thickness
 	filled: { name: "filled now line", on: false },
 	// panel-only, after the keys: a fixed count, or a count that follows the loudness
-	dustFollow: { name: "dust follows the loudness", on: false, hides: ["DUST"], shows: ["DUST_MIN", "DUST_MAX"] }
+	dustFollow: { name: "dust follows the loudness", on: false, hides: ["DUST"], shows: ["DUST_MIN", "DUST_MAX"] },
+	// panel-only: one thickness, or a thickness that follows the crest
+	lineFollow: { name: "thickness follows the sound", on: false, hides: ["LINE"], shows: ["LINE_QUIET", "LINE_LOUD"] }
 };
 const FEATURE_KEYS = Object.values(FEATURES);
 tuneFeatures("ring2", FEATURE_KEYS);
@@ -46,7 +49,19 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 // how much of the future is on screen, how much of the past, and how many rows a beat is cut into
 const FUTURE_BEATS = 6.34;
 const PAST_BEATS = 1.42;
-const ROWS_PER_BEAT = 2;
+// @what - how many rings a beat is cut into
+// @why - higher packs more rings into each beat, so the picture looks denser and each ring averages less of the sound
+const rowsPerBeat = defineParam({
+	key: "rowsPerBeat",
+	group: "Ring",
+	preset: "ring2",
+	label: "rings cut from each beat",
+	hint: "How many rings a beat is split into. Higher packs the rings tighter and each one averages a shorter slice of the sound; lower leaves wider, fewer rings.",
+	def: 2,
+	min: 1,
+	max: 24,///8,
+	step: 1
+});
 // rows on accents, in beats: minimum spacing, and longest stretch of ground without a row
 const ROW_GAP_MIN = 0.09037;
 const ROW_GAP_MAX = 0.9988;
@@ -87,7 +102,84 @@ const SMOOTH = 1.5;
 const ECHO_BEATS = 0.9685;
 const ECHO_SWELL_SOFT = 0.1825;
 const ECHO_SWELL_HARD = 1.058;
-const ECHO_MAX = 12;
+// @what - how many afterimages may be on screen at once
+// @why - higher leaves more ghosts of past hits hanging; lower drops the oldest as soon as a new one arrives
+const echoMax = defineParam({
+	key: "echoMax",
+	group: "Ring",
+	preset: "ring2",
+	label: "echoes alive at once",
+	hint: "How many afterimages can hang at once. Higher keeps older hits on screen; lower drops the oldest as soon as a new one arrives.",
+	def: 12,
+	min: 1,
+	max: 24,
+	step: 1
+});
+// @what - how fast the bright crest catches the sound, per second
+// @why - higher snaps the ring to each hit; lower lets the crest lag behind the music
+const crestChase = defineParam({
+	key: "crestChase",
+	group: "Ring",
+	preset: "ring2",
+	label: "crest catches the sound",
+	hint: "How fast the bright ring's shape catches the music. Higher snaps it to each hit; lower lets the crest lag behind.",
+	def: 14,
+	min: 0.5,
+	max: 40,
+	step: 0.5
+});
+// @what - how fast the rings open as the music gets loud, per second
+// @why - higher makes the view spring open on a loud passage; lower lets it drift there
+const cameraEase = defineParam({
+	key: "cameraEase",
+	group: "Ring",
+	preset: "ring2",
+	label: "camera opens",
+	hint: "How fast the rings open when the music gets loud. Higher springs the view open; lower lets it drift.",
+	def: 0.7,
+	min: 0.05,
+	max: 6,
+	step: 0.05
+});
+// @what - seconds the speck count takes to ease toward a new loudness
+// @why - higher makes the specks thin out and thicken slowly; lower makes them appear and vanish with each hit
+const dustEase = defineParam({
+	key: "dustEase",
+	group: "Ring",
+	preset: "ring2",
+	label: "specks ease",
+	hint: "Seconds the speck count takes to catch a change in loudness. Higher makes them thin out slowly; lower makes them appear and vanish with each hit.",
+	def: 0.33,
+	min: 0.05,
+	max: 3,
+	step: 0.01
+});
+// @what - depth of a streak before the tail knob stretches it
+// @why - higher makes every speck a longer dash even with the tail knob at 1; zero leaves dots until that knob adds length
+const streakDepth = defineParam({
+	key: "streakDepth",
+	group: "Ring",
+	preset: "ring2",
+	label: "unstretched streak",
+	hint: "How long a speck's dash is before the tail knob stretches it. Higher lengthens every streak; zero leaves dots until that knob adds length.",
+	def: 0.08,
+	min: 0,
+	max: 0.6,
+	step: 0.005
+});
+// @what - pixel scale of the bright ring's stroke
+// @why - higher thickens the bright ring before the thickness knobs; lower draws it finer
+const strokeScale = defineParam({
+	key: "strokeScale",
+	group: "Ring",
+	preset: "ring2",
+	label: "bright stroke scale",
+	hint: "The pixel scale under the bright ring's thickness. Higher draws a heavier line before the thickness knobs; lower draws it finer.",
+	def: 0.0042,
+	min: 0.0005,
+	max: 0.02,
+	step: 0.0001
+});
 // the pool is allocated once; the count knob draws the first of these, and never past the end
 const DUST_CAP = 400;
 // center glow: radius as a fraction of the shorter screen side, and peak brightness
@@ -96,14 +188,14 @@ const SKY_BRIGHT = 0.425;
 
 const K = tune("ring2", {
 	///FUTURE_BEATS: [FUTURE_BEATS, 4, 40, "beats of the future on screen", "time"],
-	FUTURE_BEATS: [FUTURE_BEATS, 1, 40, "beats of the future on screen", "time"],
-	PAST_BEATS: [PAST_BEATS, 1, 8, "beats of the past"],
-	ROW_GAP_MIN: [ROW_GAP_MIN, 0.05, 1, "rings no closer than, beats"],
-	ROW_GAP_MAX: [ROW_GAP_MAX, 0.5, 4, "no gap longer than, beats"],
-	Z_NOW: [Z_NOW, 1.1, 3, "how deep now stands", "view"],
-	DIAMETER: [DIAMETER, 0.15, 0.95, "diameter of the bright ring"],
-	GROUND: [GROUND, 0.2, 1.2, "ring spread"],
-	RIDGE: [RIDGE, 0.05, 1, "ridge height"],
+	FUTURE_BEATS: [FUTURE_BEATS, 1, 40, "beats of the future on screen", "time", 1],
+	PAST_BEATS: [PAST_BEATS, 1, 8, "beats of the past", "time", 1],
+	ROW_GAP_MIN: [ROW_GAP_MIN, 0.01, 1, "rings no closer than, beats", "time", 0.01],
+	ROW_GAP_MAX: [ROW_GAP_MAX, 0.05, 4, "no gap longer than, beats", "time", 0.05],
+	Z_NOW: [Z_NOW, 0.1, 3, "how deep now stands", "view", 0.1],
+	DIAMETER: [DIAMETER, 0.1, 0.95, "diameter of the bright ring", "view", 0.01],
+	GROUND: [GROUND, 0.01, 1.2, "ring spread", "view", 0.01],
+	RIDGE: [RIDGE, 0.05, 1, "ridge height", "view", 0.05],
 	FINE_UNTIL: [FINE_UNTIL, 1, 20, "full detail nearer than"],
 	CAMERA_LOW: [CAMERA_LOW, 0.2, 1.5, "spread when quiet", "camera"],
 	CAMERA_HIGH: [CAMERA_HIGH, 0.5, 2.5, "spread when loud"],
@@ -122,6 +214,8 @@ const K = tune("ring2", {
 	SKY_BRIGHT: [SKY_BRIGHT, 0, 1, "glow brightness"],
 	GLOW: [1, 0, 2.5, "halo strength", "look"],
 	LINE: [1, 0.4, 3, "thickness of the bright ring"],
+	LINE_QUIET: [0.45, 0.1, 3, "thinnest"],
+	LINE_LOUD: [1.8, 0.2, 10, "thickest"],
 	DUST_LIGHT: [1, 0, 8, "dust brightness", "dust"],
 	DUST: [70, 0, 400, "how many specks"],
 	DUST_MIN: [20, 0, 400, "fewest specks"],
@@ -172,7 +266,9 @@ const K = tune("ring2", {
 		SKY_HEIGHT: "How far the glow at the center reaches. Higher makes a larger disc of light inside the far rings.",
 		SKY_BRIGHT: "How bright the center glow is. Zero turns it off.",
 		GLOW: "The soft halo around everything bright. Zero is a clean, sharp picture; higher is hazier and dreamier.",
-		LINE: "How thick the bright ring of the current moment is.",
+		LINE: "How thick the bright ring of the current moment is. Hidden while thickness follows the sound.",
+		LINE_QUIET: "Thinnest the bright ring gets, on a quiet point. If this sits above the thickest, the two are swapped.",
+		LINE_LOUD: "Thickest the bright ring gets, on a loud point of the crest.",
 		DUST_LIGHT: "How bright the specks flying outward are. Zero hides them; higher makes a snowstorm of light on loud parts.",
 		DUST: "How many specks are in the air. Hidden while dust follows the loudness.",
 		DUST_MIN: "Fewest specks, when the music is quiet and dust follows the loudness.",
@@ -318,7 +414,7 @@ const strandKey = () => [K.HILL, K.STRAND_SPREAD, K.LANE_ORDER].join("|");
 
 // what a cached row's shape depends on, and what the grid of rows depends on: a knob that is neither (GLOW, LINE, RIDGE,
 // the sky, the camera) no longer makes every row be shaped again
-const shapeKey = () => [K.HILL, K.JAG, K.SMOOTH, K.RIDGE_LIMIT, K.LANE_ORDER, K.TIMBRE_HILL].join("|");
+const shapeKey = () => [K.HILL, K.JAG, K.SMOOTH, K.RIDGE_LIMIT, K.LANE_ORDER, K.TIMBRE_HILL, Math.round(rowsPerBeat())].join("|");
 const gridKey = () => [K.FUTURE_BEATS, K.PAST_BEATS, K.ROW_GAP_MIN, K.ROW_GAP_MAX].join("|");
 // the most rows drawn at once; past it the far, weightless ones thin out (only reached by the extreme knobs)
 const MAX_ROWS = 160;
@@ -506,7 +602,7 @@ function create(): Preset {
 			const ctx = frame.ctx;
 			// paused: draw one frame, then nothing until the track, position, size, a knob or a feature changes
 			// (Spotify opens paused). The rings are placed at the paused moment directly, without the rise.
-			const still = isPlaying ? "" : [progressSec, width, height, tuneVersion(), FEATURE_KEYS.map(f => +f.on).join("")].join("|");
+			const still = isPlaying ? "" : [progressSec, width, height, tuneVersion(), paramVersion(), FEATURE_KEYS.map(f => +f.on).join("")].join("|");
 			if (!isPlaying) {
 				if (audio === pausedFor && still === pausedAt) return;
 				pausedFor = audio;
@@ -563,7 +659,7 @@ function create(): Preset {
 			}
 
 			const beat = beatOf(shown);
-			const step = beat / ROWS_PER_BEAT;
+			const step = beat / Math.max(1, Math.round(rowsPerBeat()));
 			const zPerSec = (K.Z_NOW - 1) / (K.PAST_BEATS * beat);
 			const zFar = K.Z_NOW + K.FUTURE_BEATS * beat * zPerSec;
 
@@ -591,7 +687,7 @@ function create(): Preset {
 			let cameraTarget = FEATURES.camera.on ? Math.max(K.CAMERA_LOW, K.CAMERA_LOW + loud * (K.CAMERA_HIGH - K.CAMERA_LOW) - crouch * 0.3) : 1;
 			// it sinks towards its lowest as the track fades
 			cameraTarget += (K.CAMERA_LOW - cameraTarget) * (1 - fade);
-			camera += (cameraTarget - camera) * Math.min(1, 0.7 * c.dt);
+			camera += (cameraTarget - camera) * Math.min(1, cameraEase() * c.dt);
 
 			// ---- the view ----------------------------------------------------------------------------------
 			swayClock += c.dt;
@@ -743,11 +839,10 @@ function create(): Preset {
 					countTarget = lo + (hi - lo) * energy;
 				}
 				// @why - a paused frame is drawn twice, so the count has to land on the same number both times
-				if (isPlaying) dustShown += (countTarget - dustShown) * Math.min(1, c.dt / 0.33);
+				if (isPlaying) dustShown += (countTarget - dustShown) * Math.min(1, c.dt / dustEase());
 				else dustShown = countTarget;
 				const n = Math.max(0, Math.min(DUST_CAP, Math.round(dustShown)));
-				// the usual dash is 0.08 of depth; quiet music keeps a shorter one
-				const tail = 0.08 * K.DUST_TAIL * (0.35 + 0.65 * energy);
+				const tail = streakDepth() * K.DUST_TAIL * (0.35 + 0.65 * energy);
 				ctx.lineWidth = Math.max(1, scale * 0.0011);
 				// one stroke per speck: a path's GPU cost goes by the area it spans
 				for (let i = 0; i < n; i++) {
@@ -869,7 +964,7 @@ function create(): Preset {
 
 			// ---- the line at "now" --------------------------------------------------------------------------
 			shape(target, shown, viewTime, step);
-			const chase = Math.min(1, 14 * c.dt);
+			const chase = Math.min(1, crestChase() * c.dt);
 			// (paused, it is simply where it would have got to)
 			for (let i = 0; i < POINTS + 2; i++) live[i] += (target[i] - live[i]) * (isPlaying ? chase : 1);
 			// 8. the notes of the sound under "now", eased the way the line is
@@ -900,7 +995,7 @@ function create(): Preset {
 			}
 			if (played >= 0 && count > played && count - played <= 3 && segs) {
 				const seg = segs[count - 1];
-				const echo = echoes.length < ECHO_MAX ? { data: new Float32Array(POINTS), age: 0, amp: 0 } : echoes.shift()!;
+				const echo = echoes.length < Math.round(echoMax()) ? { data: new Float32Array(POINTS), age: 0, amp: 0 } : echoes.shift()!;
 				// `target`, not the eased line: the shape this sound has
 				echo.data.set(target.subarray(0, POINTS));
 				echo.age = 0;
@@ -1152,6 +1247,63 @@ function create(): Preset {
 				for (let i = 0; i < POINTS; i++) add(i);
 				ctx.closePath();
 			};
+			// @what - a ribbon around the crest, wider where that sample is loud
+			// @why - one stroke has one thickness; the crest height is already a smooth loudness
+			const ribbonNow = () => {
+				const px = Math.max(1.5, scale * strokeScale());
+				const thinK = Math.min(K.LINE_QUIET, K.LINE_LOUD);
+				const thickK = Math.max(K.LINE_QUIET, K.LINE_LOUD);
+				let peak = 0;
+				for (let i = 0; i < POINTS; i++) if (liveH[i] > peak) peak = liveH[i];
+				// half the ridge limit is a modest peak, so a quieter crest stays near the thin end
+				const opened = smoothstep(peak / Math.max(0.05, K.RIDGE_LIMIT * 0.5));
+				const gx = centerAt(K.Z_NOW);
+				const crestX = new Float32Array(POINTS);
+				const crestY = new Float32Array(POINTS);
+				const outX = new Float32Array(POINTS);
+				const outY = new Float32Array(POINTS);
+				const inX = new Float32Array(POINTS);
+				const inY = new Float32Array(POINTS);
+				for (let i = 0; i < POINTS; i++) {
+					const [x, y] = atNow(i, liveH[i]);
+					crestX[i] = x;
+					crestY[i] = y;
+				}
+				for (let i = 0; i < POINTS; i++) {
+					const prev = (i + POINTS - 1) % POINTS;
+					const next = (i + 1) % POINTS;
+					let tx = crestX[next] - crestX[prev];
+					let ty = crestY[next] - crestY[prev];
+					let len = Math.hypot(tx, ty);
+					let nx: number;
+					let ny: number;
+					if (len > 1e-4) {
+						tx /= len;
+						ty /= len;
+						nx = -ty;
+						ny = tx;
+					} else {
+						nx = crestX[i] - gx;
+						ny = crestY[i] - cy;
+						len = Math.hypot(nx, ny) || 1;
+						nx /= len;
+						ny /= len;
+					}
+					const local = peak > 1e-4 ? liveH[i] / peak : 1;
+					const half = px * (thinK + (thickK - thinK) * local * opened) * 0.5;
+					outX[i] = crestX[i] + nx * half;
+					outY[i] = crestY[i] + ny * half;
+					inX[i] = crestX[i] - nx * half;
+					inY[i] = crestY[i] - ny * half;
+				}
+				ctx.beginPath();
+				ctx.moveTo(outX[0], outY[0]);
+				for (let i = 1; i < POINTS; i++) ctx.lineTo(outX[i], outY[i]);
+				ctx.closePath();
+				ctx.moveTo(inX[0], inY[0]);
+				for (let i = 1; i < POINTS; i++) ctx.lineTo(inX[i], inY[i]);
+				ctx.closePath();
+			};
 			const fillNow = () => {
 				ctx.beginPath();
 				let first = true;
@@ -1168,14 +1320,20 @@ function create(): Preset {
 				ctx.closePath();
 			};
 			if (!FEATURES.filled.on) {
-				strokeNow();
+				if (FEATURES.lineFollow.on) ribbonNow();
+				else strokeNow();
 				if (noteGrad) {
 					ctx.save();
 					ctx.globalAlpha = 0.95;
-					ctx.strokeStyle = noteGrad;
-				} else ctx.strokeStyle = rgbString(liveRgb, 0.95);
-				ctx.lineWidth = Math.max(1.5, scale * 0.0042) * K.LINE;
-				ctx.stroke();
+					if (FEATURES.lineFollow.on) ctx.fillStyle = noteGrad;
+					else ctx.strokeStyle = noteGrad;
+				} else if (FEATURES.lineFollow.on) ctx.fillStyle = rgbString(liveRgb, 0.95);
+				else ctx.strokeStyle = rgbString(liveRgb, 0.95);
+				if (FEATURES.lineFollow.on) ctx.fill("evenodd");
+				else {
+					ctx.lineWidth = Math.max(1.5, scale * strokeScale()) * K.LINE;
+					ctx.stroke();
+				}
 				if (noteGrad) ctx.restore();
 			}
 

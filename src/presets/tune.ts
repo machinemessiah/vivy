@@ -2,9 +2,9 @@
 // A preset's numbers, turned while the music plays (T in the client opens the panel); the value that looks right is pasted back as the new default.
 // Declared once at module scope: const K = tune("ridge", { HORIZON: [0.3, 0.1, 0.5, "horizon height", "view"], ... });
 // `K` is the live value object. A moved value is kept across restarts only while the code's default is the one it was moved from.
-export type KnobSpec = readonly [def: number, min: number, max: number, label: string, group?: string];
+export type KnobSpec = readonly [def: number, min: number, max: number, label: string, group?: string, step?: number];
 // `basic`: a group that contains one starts open; a group with none starts closed
-export type Knob = { key: string; def: number; min: number; max: number; label: string; group: string; hint: string; basic: boolean };
+export type Knob = { key: string; def: number; min: number; max: number; label: string; group: string; hint: string; basic: boolean; step?: number };
 // hides: knobs removed while the switch is on. shows: knobs removed until the switch is on.
 export type Feature = { name: string; on: boolean; hides?: string[]; shows?: string[] };
 export type Tuning = { knobs: Knob[]; values: Record<string, number>; features: Feature[] };
@@ -52,14 +52,14 @@ export function tune<T extends Record<string, KnobSpec>>(
 	let group = "";
 	let stale = false;
 	for (const key of Object.keys(spec)) {
-		const [def, min, max, label, g] = spec[key];
+		const [def, min, max, label, g, step] = spec[key];
 		group = g ?? group;
 		const s = saved[key];
 		const kept = Array.isArray(s) && s[1] === def && Number.isFinite(s[0]);
 		// moved from a default the code no longer has: forgotten, or it returns when the default does
 		if (s !== undefined && !kept) stale = true;
 		values[key] = kept ? Math.min(max, Math.max(min, s[0])) : def;
-		knobs.push({ key, def, min, max, label, group, hint: hints[key] ?? "", basic: !basic || basic.includes(key) });
+		knobs.push({ key, def, min, max, label, group, hint: hints[key] ?? "", basic: !basic || basic.includes(key), step: step ?? undefined });
 	}
 	tunings.set(preset, { knobs, values, features: tunings.get(preset)?.features ?? [] });
 	// a knob the code no longer has is dropped from storage

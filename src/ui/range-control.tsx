@@ -1,7 +1,7 @@
 import React, { CSSProperties, useEffect, useRef } from "react";
 
 // A label is wide enough that its slider needs the whole row, not half of one.
-const WIDE_AT = 32 - 5;
+const WIDE_AT = 40; ///32 - 5;
 // @why - 32 is the label width, 5 is the longest value length ([x][.][x][x][x])
 // @example - LABEL:[this should fit okay buuut if] VALUE:[2.36]
 // @note - the label is 29 chars, which is fine, but the value is 4 chars, which reults in a total of 33 chars, which is too wide for `WIDE_AT=32`
@@ -91,11 +91,11 @@ export function RangeControl({
 			onFocus={e => onEnter?.(e.currentTarget)}
 			onBlur={() => onLeave?.()}
 		>
-			<div className="vivy-tune-label" onDoubleClick={() => def !== undefined && onChange(def)}>
-				<span>{label}</span>
-				<span>{display}</span>
-			</div>
 			<div className="vivy-tune-row">
+				<div className="vivy-tune-label" onDoubleClick={() => def !== undefined && onChange(def)}>
+					<span>{label}</span>
+					{/*<span>{display}</span>*/} {/* @why - the display is shown in the step button */}
+				</div>
 				<input
 					type="range"
 					min={min}
@@ -105,10 +105,11 @@ export function RangeControl({
 					style={{ "--fill": `${pct}%` } as CSSProperties}
 					onChange={e => onChange(Number(e.target.value))}
 				/>
-				<div className="vivy-tune-step" ref={stepRef}>
-					<button type="button" aria-label={`${label} up`} dangerouslySetInnerHTML={{ __html: icon("chart-up") }} onClick={() => nudge(1)} />
-					<button type="button" aria-label={`${label} down`} dangerouslySetInnerHTML={{ __html: icon("chart-down") }} onClick={() => nudge(-1)} />
-				</div>
+			</div>
+			<div className="vivy-tune-step" ref={stepRef}>
+				<button type="button" aria-label={`${label} up`} dangerouslySetInnerHTML={{ __html: icon("chart-up") }} onClick={() => nudge(1)} />
+				<span>{display}</span>
+				<button type="button" aria-label={`${label} down`} dangerouslySetInnerHTML={{ __html: icon("chart-down") }} onClick={() => nudge(-1)} />
 			</div>
 		</div>
 	);
