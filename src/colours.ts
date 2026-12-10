@@ -1,26 +1,34 @@
-// Per-preset colour settings (knobs panel, kept across restarts): `cover` palette from the art or `custom` picked colours,
-// the gradient the colour follows (named by each preset), and `harmony`, how far each section's key turns the hue (0 = as picked).
+// Per-preset colour settings (knobs panel, kept across restarts): `cover` palette from the art (or a named
+// palette on window.mm._PALETTES) or `custom` picked colours, the gradient the colour follows (named by each
+// preset), and `harmony`, how far each section's key turns the hue (0 = as picked).
 // Usage, at module scope: const COLOURS = colourSettings("ridge", [["height", "Height", "what it does"], ...]); read COLOURS.follows / .mode.
 import { bumpTune } from "./presets/tune";
 
 export type Rgb = { r: number; g: number; b: number };
 export type Hsl = { h: number; s: number; l: number };
 export type ColourMode = "cover" | "custom";
+// @what - where Cover mode takes its colours
+// @why - `cover` is the album art; the other names are keys on window.mm._PALETTES, filled outside vivy
+export type CoverSource = "cover" | "fetched" | "stolen" | "rd" | "vanta";
 export type Gradient = readonly [id: string, name: string, what: string];
-export type Colours = { mode: ColourMode; stops: string[]; follows: string; harmony: number };
+export type Colours = { mode: ColourMode; source: CoverSource; stops: string[]; follows: string; harmony: number };
 
 const STORE = "vivy:colours:";
 const HEX = /^#[0-9a-f]{6}$/i;
+const SOURCES: readonly CoverSource[] = ["cover", "fetched", "stolen", "rd", "vanta"];
+const EXTERNAL_SOURCES = ["fetched", "stolen", "rd", "vanta"] as const;
 const settings = new Map<string, { colours: Colours; gradients: readonly Gradient[] }>();
+const isCoverSource = (s: unknown): s is CoverSource => typeof s === "string" && SOURCES.includes(s as CoverSource);
 
 const load = (preset: string, gradients: readonly Gradient[]): Colours => {
-	const fallback: Colours = { mode: "cover", stops: ["#1e3a8a", "#5de6f0"], follows: gradients[0][0], harmony: 1 };
+	const fallback: Colours = { mode: "cover", source: "cover", stops: ["#1e3a8a", "#5de6f0"], follows: gradients[0][0], harmony: 1 };
 	try {
 		const c = JSON.parse(localStorage.getItem(STORE + preset) ?? "null");
 		if (!c || typeof c !== "object") return fallback;
-		const stops = Array.isArray(c.stops) ? c.stops.filter((s: unknown) => typeof s === "string" && HEX.test(s)).slice(0, 3) : [];
+		const stops = Array.isArray(c.stops) ? c.stops.filter((s: unknown) => typeof s === "string" && HEX.test(s)) : [];
 		return {
 			mode: c.mode === "custom" ? "custom" : "cover",
+			source: isCoverSource(c.source) ? c.source : "cover",
 			stops: stops.length >= 2 ? stops : fallback.stops,
 			follows: gradients.some(g => g[0] === c.follows) ? c.follows : fallback.follows,
 			harmony: Number.isFinite(c.harmony) ? Math.min(1, Math.max(0, c.harmony)) : 1
@@ -58,8 +66,47 @@ export const hexToRgb = (hex: string): Rgb => {
 export const rgbToHex = ({ r, g, b }: Rgb) =>
 	"#" + [r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
 
+// @what - one named list from window.mm._PALETTES
+// @why - the object is replaced when the track changes, and a key can be missing; rd rows carry a fourth alpha component
+const channel = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(255, n)) : null);
+export function mmPalette(name: string): Rgb[] | null {
+	if (typeof window === "undefined") return null;
+	const list = (window as any).mm?._PALETTES?.[name];
+	if (!Array.isArray(list)) return null;
+	const out: Rgb[] = [];
+	for (const row of list) {
+		if (!Array.isArray(row)) continue;
+		const r = channel(row[0]);
+		const g = channel(row[1]);
+		const b = channel(row[2]);
+		if (r === null || g === null || b === null) continue;
+		out.push({ r, g, b });
+	}
+	return out.length ? out : null;
+}
+
+// the external palettes present right now, in a fixed order
+export function mmPaletteNames(): (typeof EXTERNAL_SOURCES)[number][] {
+	return EXTERNAL_SOURCES.filter(name => mmPalette(name));
+}
+
+// @why - the panel redraws only when this changes, so a track event with the same colours does nothing
+export function mmPalettesStamp(): string {
+	return EXTERNAL_SOURCES.map(name => {
+		const colours = mmPalette(name);
+		return colours ? name + "=" + colours.map(c => `${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)}`).join(";") : "";
+	}).join("|");
+}
+
+// the chosen external palette, or null when Cover mode should use the album colours
+const externalCover = (colours: Colours): Rgb[] | null => {
+	if (colours.mode !== "cover" || !colours.source || colours.source === "cover") return null;
+	return mmPalette(colours.source);
+};
+
 // The palette a preset draws with this frame, as HSL stops. Cover colours keep their own band of lightness (pulled into one
-// band they collapse into a single colour); picked colours are kept as picked, only off pure black and white.
+// band they collapse into a single colour); a named palette from window.mm._PALETTES, and picked colours, are kept as
+// picked, only off pure black and white.
 const COVER_BANDS = [
 	[0.3, 0.44],
 	[0.46, 0.58],
@@ -75,13 +122,11 @@ const coverStop = (c: Hsl, [lo, hi]: number[]): Hsl => ({
 	s: c.s < GREY ? c.s : Math.max(0.45, Math.min(0.95, c.s)),
 	l: Math.max(lo, Math.min(hi, c.l))
 });
+const asPicked = ({ h, s, l }: Hsl): Hsl => ({ h, s, l: Math.max(0.18, Math.min(0.82, l)) });
 export function palette(colours: Colours, cover: Rgb[]): Hsl[] {
-	if (colours.mode === "custom") {
-		return colours.stops.map(hex => {
-			const c = rgbToHsl(hexToRgb(hex));
-			return { h: c.h, s: c.s, l: Math.max(0.18, Math.min(0.82, c.l)) };
-		});
-	}
+	if (colours.mode === "custom") return colours.stops.map(hex => asPicked(rgbToHsl(hexToRgb(hex))));
+	const ext = externalCover(colours);
+	if (ext) return ext.map(rgb => asPicked(rgbToHsl(rgb)));
 	return cover.map((rgb, i) =>
 		coverStop(rgbToHsl(rgb), cover.length === 1 ? [0.45, 0.66] : COVER_BANDS[Math.round((i / (cover.length - 1)) * 2)])
 	);
@@ -133,10 +178,11 @@ export function coverHues(px: Uint8ClampedArray): Rgb[] {
 	return found.length >= 2 ? found : [];
 }
 
-// Drift's palette: the cover's own colours by area when it has two or more, otherwise its shades
-// (slots 3..5 of the cover colours hold the former, or a copy of the latter)
+// Drift's palette: a named external palette when one is chosen and present, otherwise the cover's own
+// colours by area when it has two or more, otherwise its shades (slots 3..5 of the cover colours hold
+// the former, or a copy of the latter)
 export function distinctCover(colours: Colours, cover: Rgb[]): Hsl[] {
-	if (colours.mode === "custom" || cover.length < 6) return palette(colours, cover.slice(0, 3));
+	if (colours.mode === "custom" || externalCover(colours) || cover.length < 6) return palette(colours, cover.slice(0, 3));
 	const picked = cover.slice(3, 6).map(rgbToHsl).sort((a, b) => a.l - b.l);
 	return picked.map((c, i) => coverStop(c, COVER_BANDS[i]));
 }

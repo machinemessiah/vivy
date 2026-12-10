@@ -29,7 +29,7 @@ function showFeature(presetId: string, n: number) {
 	if (!feature) return;
 	const preset = PRESETS.find(p => p.id === presetId)!.name;
 	const state = t(feature.on ? "notice.featureOn" : "notice.featureOff");
-	Spicetify.showNotification(t("notice.feature", { preset, n, name: tr(`${presetId}.${n}`, feature.name), state }));
+	console.salmon(`[vivy visualizer] ${t("notice.feature", { preset, n, name: tr(`${presetId}.${n}`, feature.name), state })}`);
 }
 
 export default function App() {

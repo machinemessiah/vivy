@@ -616,6 +616,16 @@
 	box-shadow: inset 0 0 0 1px var(--vivy-accent-edge);
 }
 
+.vivy-seg.wrap {
+	flex-wrap: wrap;
+}
+
+.vivy-seg.wrap button {
+	flex: 1 0 auto;
+	padding-left: 8px;
+	padding-right: 8px;
+}
+
 .vivy-tune-sub {
 	margin: 2px 0 2px;
 	font-size: 11px;
@@ -641,11 +651,35 @@
 	border: 1px solid rgba(255, 255, 255, 0.2);
 	border-radius: 7px;
 	cursor: pointer;
+	touch-action: none;
 	transition: transform 0.12s;
 }
 
 .vivy-swatch:hover {
 	transform: scale(1.08);
+}
+
+.vivy-swatches.dragging,
+.vivy-swatches.dragging .vivy-swatch {
+	cursor: grabbing;
+}
+
+.vivy-swatches.dragging .vivy-swatch:hover,
+.vivy-swatch.dragging:hover {
+	transform: none;
+}
+
+.vivy-swatch.dragging {
+	opacity: 0.45;
+	transform: none;
+}
+
+.vivy-swatch.drop-before {
+	box-shadow: inset 3px 0 0 var(--vivy-accent);
+}
+
+.vivy-swatch.drop-after {
+	box-shadow: inset -3px 0 0 var(--vivy-accent);
 }
 
 .vivy-swatch.on {

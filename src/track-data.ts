@@ -14,7 +14,7 @@ export function watchTrackData(onTrack: (track: Track | null) => void = () => {}
 	let audio: TrackAudioData | null = null;
 	let cover = DEFAULT_COVER;
 	const notify = (text: string) => {
-		if (!quiet) Spicetify.showNotification(text);
+		if (!quiet || (window as any).mm.D("vivy")) console.dodgerblue(`[vivy visualizer] ${text}`);
 	};
 
 	// one request per track, shared by the prefetch and the track's arrival; a failure is forgotten so a retry asks again

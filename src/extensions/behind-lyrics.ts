@@ -1,6 +1,7 @@
 // Always loaded with vivy: draws a preset in place of Spicy Lyrics' background, under the lyrics,
 // on its page and in its fullscreen. Off unless turned on in the knobs panel.
 import { AudioSync, createSmoothClock } from "../audio-sync";
+import { canvasContext } from "../canvas-colour";
 import { BehindLyrics, behindLyrics, onBehindLyricsChange, setBehindLyrics } from "../behind-lyrics";
 import { Rgb } from "../colours";
 import { createFramePacer, frameRate, renderSize } from "../frame-rate";
@@ -33,6 +34,8 @@ const STYLE = `
 .${HOST_CLASS} > :is(${SPICY.background}, ${SPICY.canvasVideo}) { visibility: hidden; }
 ${SPICY.videoPage}:has(.${HOST_CLASS}) ${SPICY.cover} { opacity: 1 !important; scale: none !important; }
 :is(.${CANVAS_CLASS}, .${SHADE_CLASS}) { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+/* @why - the property inherits, so a limit on a parent would clamp the headroom back to SDR white */
+.${CANVAS_CLASS} { dynamic-range-limit: no-limit; }
 .${SEE_THROUGH} { background: transparent !important; isolation: auto !important; z-index: auto !important; will-change: auto !important; }`;
 
 // Spicy Lyrics' cinema mode lifts its page out of the window onto the body, away from the picture a theme
@@ -154,7 +157,7 @@ function start(initial: BehindLyrics) {
 	};
 	const mount = (host: Element) => {
 		const canvas = document.createElement("canvas");
-		const ctx = canvas.getContext("2d", { alpha: false });
+		const ctx = canvasContext(canvas, false);
 		if (!ctx) return;
 		canvas.className = CANVAS_CLASS;
 		canvas.style.filter = settings.dim ? `brightness(${1 - settings.dim})` : "";

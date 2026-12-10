@@ -28,7 +28,7 @@ const FEATURES = {
 	// off: the current moment stays a stroke, and LINE sets its thickness
 	filled: { name: "filled now line", on: false },
 	// panel-only, after the keys: a fixed count, or a count that follows the loudness
-	dustFollow: { name: "dust follows the loudness", on: false, hides: ["DUST"], shows: ["DUST_MIN", "DUST_MAX"] },
+	dustFollow: { name: "dust follows the loudness", on: false, hides: ["DUST"], shows: ["DUST_MIN", "DUST_MAX", "DUST_SIZE_MIN", "DUST_SIZE_MAX"] },
 	// panel-only: one thickness, or a thickness that follows the crest
 	lineFollow: { name: "thickness follows the sound", on: false, hides: ["LINE"], shows: ["LINE_QUIET", "LINE_LOUD"] }
 };
@@ -41,7 +41,7 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 		const feature = detail && detail.preset === ring2Preset.id ? FEATURE_KEYS[detail.n - 1] : undefined;
 		if (!feature) return;
 		toggleFeature(ring2Preset.id, feature);
-		if (typeof Spicetify !== "undefined") Spicetify.showNotification(`Ring V2 ${detail!.n}: ${feature.name} ${feature.on ? "ON" : "off"}`);
+		console.lightskyblue(`[vivy visualizer] Ring V2 ${detail!.n}: ${feature.name} ${feature.on ? "ON" : "off"}`);
 	});
 }
 
@@ -59,7 +59,7 @@ const rowsPerBeat = defineParam({
 	hint: "How many rings a beat is split into. Higher packs the rings tighter and each one averages a shorter slice of the sound; lower leaves wider, fewer rings.",
 	def: 2,
 	min: 1,
-	max: 24,///8,
+	max: 144,///60,///24,///8,
 	step: 1
 });
 // rows on accents, in beats: minimum spacing, and longest stretch of ground without a row
@@ -124,9 +124,9 @@ const crestChase = defineParam({
 	label: "crest catches the sound",
 	hint: "How fast the bright ring's shape catches the music. Higher snaps it to each hit; lower lets the crest lag behind.",
 	def: 14,
-	min: 0.5,
-	max: 40,
-	step: 0.5
+	min: 1,
+	max: 144,///60,///40,
+	step: 1
 });
 // @what - how fast the rings open as the music gets loud, per second
 // @why - higher makes the view spring open on a loud passage; lower lets it drift there
@@ -188,11 +188,11 @@ const SKY_BRIGHT = 0.425;
 
 const K = tune("ring2", {
 	///FUTURE_BEATS: [FUTURE_BEATS, 4, 40, "beats of the future on screen", "time"],
-	FUTURE_BEATS: [FUTURE_BEATS, 1, 40, "beats of the future on screen", "time", 1],
-	PAST_BEATS: [PAST_BEATS, 1, 8, "beats of the past", "time", 1],
-	ROW_GAP_MIN: [ROW_GAP_MIN, 0.01, 1, "rings no closer than, beats", "time", 0.01],
+	FUTURE_BEATS: [FUTURE_BEATS, 0.25, 40, "beats of the future on screen", "time", 0.25],
+	PAST_BEATS: [PAST_BEATS, 0.25, 8, "beats of the past", "time", 0.25],
+	ROW_GAP_MIN: [ROW_GAP_MIN, 0.001, 1, "rings no closer than, beats", "time", 0.01],
 	ROW_GAP_MAX: [ROW_GAP_MAX, 0.05, 4, "no gap longer than, beats", "time", 0.05],
-	Z_NOW: [Z_NOW, 0.1, 3, "how deep now stands", "view", 0.1],
+	Z_NOW: [Z_NOW, 0.1, 5, "how deep now stands", "view", 0.1],
 	DIAMETER: [DIAMETER, 0.1, 0.95, "diameter of the bright ring", "view", 0.01],
 	GROUND: [GROUND, 0.01, 1.2, "ring spread", "view", 0.01],
 	RIDGE: [RIDGE, 0.05, 1, "ridge height", "view", 0.05],
@@ -212,14 +212,16 @@ const K = tune("ring2", {
 	ECHO_SWELL_HARD: [ECHO_SWELL_HARD, 0, 3, "swell of a big hit"],
 	SKY_HEIGHT: [SKY_HEIGHT, 0.03, 0.6, "glow radius", "horizon glow"],
 	SKY_BRIGHT: [SKY_BRIGHT, 0, 1, "glow brightness"],
-	GLOW: [1, 0, 2.5, "halo strength", "look"],
-	LINE: [1, 0.4, 3, "thickness of the bright ring"],
-	LINE_QUIET: [0.45, 0.1, 3, "thinnest"],
-	LINE_LOUD: [1.8, 0.2, 10, "thickest"],
-	DUST_LIGHT: [1, 0, 8, "dust brightness", "dust"],
+	GLOW: [1, 0, 5, "halo strength", "look", 0.25],
+	LINE: [1, 0.4, 3, "thickness of the bright ring", "look", 0.1],
+	LINE_QUIET: [0.45, 0.1, 3, "thinnest", "look", 0.1],
+	LINE_LOUD: [1.8, 0.2, 10, "thickest", "look", 0.1],
+	DUST_LIGHT: [1, 0, 20, "dust brightness", "dust", 1],
 	DUST: [70, 0, 400, "how many specks"],
 	DUST_MIN: [20, 0, 400, "fewest specks"],
 	DUST_MAX: [160, 0, 400, "most specks"],
+	DUST_SIZE_MIN: [1, 0.5, 8, "smallest speck", "dust", 0.1],
+	DUST_SIZE_MAX: [1, 0.5, 8, "largest speck", "dust", 0.1],
 	DUST_TAIL: [1, 0, 10, "how long the streaks get"],
 	DUST_TWIST: [0, 0, 1, "how far specks wind"],
 	SWAY: [1, 0, 3, "camera sway", "camera"],
@@ -273,6 +275,8 @@ const K = tune("ring2", {
 		DUST: "How many specks are in the air. Hidden while dust follows the loudness.",
 		DUST_MIN: "Fewest specks, when the music is quiet and dust follows the loudness.",
 		DUST_MAX: "Most specks, when the music is loud and dust follows the loudness. If this sits below the fewest, the two are swapped.",
+		DUST_SIZE_MIN: "How small a speck is when the music is quiet and dust follows the loudness. 1 is the usual size. If this sits above the largest, the two are swapped.",
+		DUST_SIZE_MAX: "How large a speck is when the music is loud and dust follows the loudness. 1 is the usual size.",
 		DUST_TAIL: "Longest streak, as a multiple of the usual dash. Quiet music shortens it; zero leaves dots.",
 		DUST_TWIST: "How far a speck slides around the ring as it comes toward you. Zero flies straight out. Neighbours wind opposite ways.",
 		SWAY: "How far the rings slide off center with their depth. Zero keeps every ring concentric; higher swings the far rings one way and the past the other. The bright ring stays put.",
@@ -454,7 +458,9 @@ function create(): Preset {
 	let shaped = shapeKey();
 	let gridded = gridKey();
 	// echoes, and sounds played by the last frame (-1: unknown, nothing echoes across a change or seek)
-	const echoes: { data: Float32Array; age: number; amp: number }[] = [];
+	// rgb is the ring's colour at birth; notes is the twelve mixed note colours, or null when the echo was one colour
+	type Echo = { data: Float32Array; age: number; amp: number; rgb: Rgb; notes: Rgb[] | null };
+	const echoes: Echo[] = [];
 	let played = -1;
 	// what the frame drawn while paused showed
 	let pausedFor: TrackAudioData | null | undefined;
@@ -471,6 +477,8 @@ function create(): Preset {
 	// the pool is the cap; the count eases toward however many the knobs ask for
 	const dust = new Float32Array(DUST_CAP * 4);
 	let dustShown = 70;
+	// thickness as a fraction of the shorter side, before the loudness scale; 0.0011 is the usual speck
+	let dustWidth = 0.0011;
 	for (let i = 0; i < DUST_CAP; i++) {
 		dust[i * 4] = Math.random();
 		dust[i * 4 + 1] = 1.1 + Math.random() * 2.6;
@@ -831,19 +839,34 @@ function create(): Preset {
 				const span = K.PAST_BEATS + K.FUTURE_BEATS;
 				const energy = Math.max(0, Math.min(1, c.energy));
 				const light = presence * (0.1 + energy * 0.5) * K.DUST_LIGHT;
-				// quiet is the fewest specks, loud the most; a fixed count ignores that
+				// the usual speck, as a fraction of the shorter side
+				const usual = 0.0011;
+				// quiet is the fewest and the smallest, loud the most and the largest; a fixed count ignores that
 				let countTarget = K.DUST;
+				let widthTarget = usual;
 				if (FEATURES.dustFollow.on) {
 					const lo = Math.min(K.DUST_MIN, K.DUST_MAX);
 					const hi = Math.max(K.DUST_MIN, K.DUST_MAX);
 					countTarget = lo + (hi - lo) * energy;
+					const small = Math.min(K.DUST_SIZE_MIN, K.DUST_SIZE_MAX);
+					const large = Math.max(K.DUST_SIZE_MIN, K.DUST_SIZE_MAX);
+					widthTarget = usual * (small + (large - small) * energy);
 				}
-				// @why - a paused frame is drawn twice, so the count has to land on the same number both times
-				if (isPlaying) dustShown += (countTarget - dustShown) * Math.min(1, c.dt / dustEase());
-				else dustShown = countTarget;
+				// @why - a paused frame is drawn twice, so the count and the thickness have to land on the same number both times
+				if (isPlaying) {
+					const step = Math.min(1, c.dt / dustEase());
+					dustShown += (countTarget - dustShown) * step;
+					dustWidth += (widthTarget - dustWidth) * step;
+				} else {
+					dustShown = countTarget;
+					dustWidth = widthTarget;
+				}
 				const n = Math.max(0, Math.min(DUST_CAP, Math.round(dustShown)));
 				const tail = streakDepth() * K.DUST_TAIL * (0.35 + 0.65 * energy);
-				ctx.lineWidth = Math.max(1, scale * 0.0011);
+				// off: today's one-pixel speck. on: the eased size, and half a pixel is reachable at the small end
+				ctx.lineWidth = Math.max(FEATURES.dustFollow.on ? 0.5 : 1, scale * (FEATURES.dustFollow.on ? dustWidth : usual));
+				//# ctx.lineWidth = Math.max(2, scale * 0.005);
+				//# ctx.lineWidth = Math.max(3, Math.max(1, energy * 0.001, scale * 0.0011));
 				// one stroke per speck: a path's GPU cost goes by the area it spans
 				for (let i = 0; i < n; i++) {
 					const along = (((dust[i * 4 + 2] * span - viewTime / beat) % span) + span) % span;
@@ -995,11 +1018,19 @@ function create(): Preset {
 			}
 			if (played >= 0 && count > played && count - played <= 3 && segs) {
 				const seg = segs[count - 1];
-				const echo = echoes.length < Math.round(echoMax()) ? { data: new Float32Array(POINTS), age: 0, amp: 0 } : echoes.shift()!;
+				const echo = echoes.length < Math.round(echoMax()) ? { data: new Float32Array(POINTS), age: 0, amp: 0, rgb: liveRgb, notes: null } : echoes.shift()!;
 				// `target`, not the eased line: the shape this sound has
 				echo.data.set(target.subarray(0, POINTS));
 				echo.age = 0;
 				echo.amp = Math.min(1.2, Math.pow(10, seg.loudness_max / 20) / (shown?.hitScale || 0.56));
+				// @why - painted from this copy for the rest of its life, so a later key or palette does not recolour it
+				echo.rgb = liveRgb;
+				echo.notes = FEATURES.notes.on && K.NOTE_COLOUR > 0.01
+					? noteRgb.map(n => {
+						const m = K.NOTE_COLOUR;
+						return { r: liveRgb.r + (n.r - liveRgb.r) * m, g: liveRgb.g + (n.g - liveRgb.g) * m, b: liveRgb.b + (n.b - liveRgb.b) * m };
+					})
+					: null;
 				echoes.push(echo);
 			}
 			played = count;
@@ -1121,6 +1152,13 @@ function create(): Preset {
 				return grad;
 			};
 			const noteGrad = makeNoteGrad();
+			// the echo keeps the stops it was born with; the gradient is rebuilt at the ring's center, which moves
+			const gradFrom = (colors: Rgb[]) => {
+				const grad = ctx.createConicGradient(ANGLE[0], centerAt(K.Z_NOW), cy);
+				for (let f = 0; f < 12; f++) grad.addColorStop(f / 12, rgbString(colors[f]));
+				grad.addColorStop(0.999, rgbString(colors[0]));
+				return grad;
+			};
 			ctx.save();
 			ctx.globalCompositeOperation = "lighter";
 			for (let e = echoes.length - 1; e >= 0; e--) {
@@ -1134,6 +1172,7 @@ function create(): Preset {
 				// it arrives over a few frames rather than appearing, and leaves slower than it came
 				const a = smoothstep(echo.age / 0.04) * (1 - t) * (1 - t) * Math.min(1, 0.2 + echo.amp * 0.6) * presence;
 				if (a < 0.01) continue;
+				const echoGrad = echo.notes ? gradFrom(echo.notes) : null;
 				const swell = 1 + (1 - (1 - t) * (1 - t)) * (K.ECHO_SWELL_SOFT + Math.min(1, echo.amp) * (K.ECHO_SWELL_HARD - K.ECHO_SWELL_SOFT));
 				const echoH = (i: number) => echo.data[i] * swell;
 				const up = (i: number) => echoH(i) > liveH[i] + 0.004;
@@ -1151,10 +1190,10 @@ function create(): Preset {
 				first = true;
 				for (let i = POINTS - 1; i >= 0; i--) add(i, liveH[i]);
 				ctx.closePath();
-				if (noteGrad) {
+				if (echoGrad) {
 					ctx.globalAlpha = a * 0.22;
-					ctx.fillStyle = noteGrad;
-				} else ctx.fillStyle = rgbString(liveRgb, a * 0.22);
+					ctx.fillStyle = echoGrad;
+				} else ctx.fillStyle = rgbString(echo.rgb, a * 0.22);
 				ctx.fill("evenodd");
 				// its edge: only where it stands off the ring. A swell that goes all the way around is one closed crest.
 				ctx.beginPath();
@@ -1179,10 +1218,10 @@ function create(): Preset {
 						off = true;
 					}
 				}
-				if (noteGrad) {
+				if (echoGrad) {
 					ctx.globalAlpha = a * 0.85;
-					ctx.strokeStyle = noteGrad;
-				} else ctx.strokeStyle = rgbString(liveRgb, a * 0.85);
+					ctx.strokeStyle = echoGrad;
+				} else ctx.strokeStyle = rgbString(echo.rgb, a * 0.85);
 				ctx.lineWidth = Math.max(1, scale * 0.0026 * (1 - t * 0.5));
 				ctx.stroke();
 			}

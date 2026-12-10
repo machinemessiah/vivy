@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Colours, ColourMode, coloursOf, hexToRgb, rgbToHex, setColours } from "../colours";
+import { Colours, ColourMode, CoverSource, coloursOf, hexToRgb, mmPalette, mmPaletteNames, mmPalettesStamp, rgbToHex, setColours } from "../colours";
 import { BEHIND_LYRICS_DEFAULTS, behindLyrics, setBehindLyrics } from "../behind-lyrics";
 import { t, tr } from "./text";
 import { PRESETS } from "../presets";
@@ -125,6 +125,35 @@ function Picker({ hex, onChange, onRemove, onClose, top, right }: {
 	);
 }
 
+// where a dragged swatch would land: nearest swatch, before or after its centre, as an index in the list once the dragged one is removed
+function dropAt(x: number, y: number, rects: DOMRect[], from: number): { to: number; mark: number; after: boolean } {
+	if (!rects.length) return { to: from, mark: from, after: false };
+	let mark = 0;
+	let best = Infinity;
+	for (let i = 0; i < rects.length; i++) {
+		const r = rects[i];
+		const dx = x - (r.left + r.width / 2);
+		const dy = y - (r.top + r.height / 2);
+		const d = dx * dx + dy * dy;
+		if (d < best) {
+			best = d;
+			mark = i;
+		}
+	}
+	const r = rects[mark];
+	const after = x > r.left + r.width / 2;
+	let to = mark + (after ? 1 : 0);
+	if (from < to) to -= 1;
+	return { to: Math.max(0, Math.min(rects.length - 1, to)), mark, after };
+}
+
+const reorderStops = (stops: string[], from: number, to: number): string[] => {
+	const next = stops.slice();
+	const [held] = next.splice(from, 1);
+	next.splice(to, 0, held);
+	return next;
+};
+
 const PICTURE_KNOBS: (keyof Picture)[] = ["brightness", "contrast", "saturation", "transparency", "scaleY"];
 
 const MODES: ColourMode[] = ["cover", "custom"];
@@ -137,6 +166,10 @@ export function ColourSection({ presetId, panel, explain, unexplain }: {
 }) {
 	const [, redraw] = useState(0);
 	const [editing, setEditing] = useState<{ i: number; top: number; right: number } | null>(null);
+	const [drag, setDrag] = useState<{ from: number; to: number; mark: number; after: boolean } | null>(null);
+	const swatches = useRef<HTMLDivElement>(null);
+	// a pointer release is also a click: the click must not open the picker a second time, or open it after a drag
+	const skipClick = useRef(false);
 	const refresh = () => redraw(n => n + 1);
 	const set = (patch: Partial<Colours>) => (setColours(presetId, patch), refresh());
 	const own = coloursOf(presetId);
@@ -148,6 +181,30 @@ export function ColourSection({ presetId, panel, explain, unexplain }: {
 		p.addEventListener("scroll", close);
 		return () => p.removeEventListener("scroll", close);
 	}, [editing, panel]);
+	// @why - window.mm._PALETTES is filled after the track changes, and other scripts replace it in place
+	useEffect(() => {
+		let last = mmPalettesStamp();
+		let pending: number[] = [];
+		const look = () => {
+			const next = mmPalettesStamp();
+			if (next === last) return;
+			last = next;
+			refresh();
+		};
+		const onTrack = () => {
+			pending.forEach(id => window.clearTimeout(id));
+			look();
+			pending = [window.setTimeout(look, 400), window.setTimeout(look, 1500)];
+		};
+		const view = panel.current?.ownerDocument.defaultView ?? window;
+		Spicetify.Player.addEventListener("songchange", onTrack);
+		view.addEventListener("dynamic-palette-change", look);
+		return () => {
+			Spicetify.Player.removeEventListener("songchange", onTrack as (event?: Event) => void);
+			view.removeEventListener("dynamic-palette-change", look);
+			pending.forEach(id => window.clearTimeout(id));
+		};
+	}, [panel]);
 	const open = (i: number, el: HTMLElement) => {
 		const p = panel.current;
 		const parent = p?.offsetParent;
@@ -160,6 +217,60 @@ export function ColourSection({ presetId, panel, explain, unexplain }: {
 	const colours = own.colours;
 	const custom = colours.mode === "custom";
 	const stops = colours.stops;
+	const present = mmPaletteNames();
+	const effective: CoverSource = colours.source !== "cover" && present.includes(colours.source) ? colours.source : "cover";
+	const ext = effective === "cover" ? null : mmPalette(effective);
+	// @why - a short move is still a click, so the picker opens; past that the swatch is being reordered
+	const grab = (i: number) => (e: React.PointerEvent<HTMLButtonElement>) => {
+		if (e.button !== 0) return;
+		const el = e.currentTarget;
+		const startX = e.clientX;
+		const startY = e.clientY;
+		let moved = false;
+		let done = false;
+		let to = i;
+		let mark = i;
+		let after = false;
+		el.setPointerCapture(e.pointerId);
+		const move = (ev: PointerEvent) => {
+			if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) return;
+			const buttons = swatches.current?.querySelectorAll<HTMLElement>(".vivy-swatch:not(.add)");
+			const slot = dropAt(ev.clientX, ev.clientY, buttons ? Array.from(buttons, b => b.getBoundingClientRect()) : [], i);
+			if (!moved) {
+				moved = true;
+				setEditing(null);
+			} else if (slot.to === to && slot.mark === mark && slot.after === after) return;
+			to = slot.to;
+			mark = slot.mark;
+			after = slot.after;
+			setDrag({ from: i, to, mark, after });
+		};
+		const end = (commit: boolean) => {
+			if (done) return;
+			done = true;
+			el.removeEventListener("pointermove", move);
+			el.removeEventListener("pointerup", up);
+			el.removeEventListener("pointercancel", cancel);
+			el.removeEventListener("lostpointercapture", lost);
+			skipClick.current = true;
+			requestAnimationFrame(() => { skipClick.current = false; });
+			if (moved) {
+				if (commit && to !== i) set({ stops: reorderStops(stops, i, to) });
+				setDrag(null);
+			} else if (commit) open(i, el);
+		};
+		const up = () => end(true);
+		const cancel = () => end(false);
+		// @why - a release also loses capture; ignore a loss that arrives while the button is still held, or a press would count as a drop
+		const lost = (ev: PointerEvent) => {
+			if (ev.buttons !== 0) return;
+			end(true);
+		};
+		el.addEventListener("pointermove", move);
+		el.addEventListener("pointerup", up);
+		el.addEventListener("pointercancel", cancel);
+		el.addEventListener("lostpointercapture", lost);
+	};
 	return (
 		<>
 			<div className="vivy-seg">
@@ -169,37 +280,72 @@ export function ColourSection({ presetId, panel, explain, unexplain }: {
 						className={colours.mode === m ? "on" : ""}
 						onMouseEnter={e => explain(t(`mode.${m}.hint`), e.currentTarget)}
 						onMouseLeave={unexplain}
-						onClick={() => (setEditing(null), set({ mode: m }))}>
+						onClick={() => (setEditing(null), setDrag(null), set({ mode: m }))}>
 						{t(`mode.${m}`)}
 					</button>
 				))}
 			</div>
+			{!custom && present.length ? (
+				<>
+					<div className="vivy-seg wrap">
+						<button
+							className={effective === "cover" ? "on" : ""}
+							onMouseEnter={e => explain(t("colour.source.cover.hint"), e.currentTarget)}
+							onMouseLeave={unexplain}
+							onClick={() => set({ source: "cover" })}
+						>
+							{t("mode.cover")}
+						</button>
+						{present.map(name => (
+							<button
+								key={name}
+								className={effective === name ? "on" : ""}
+								onMouseEnter={e => explain(t("colour.source.hint"), e.currentTarget)}
+								onMouseLeave={unexplain}
+								onClick={() => set({ source: name })}
+							>
+								{t(`colour.source.${name}`)}
+							</button>
+						))}
+					</div>
+					{ext ? (
+						<div className="vivy-swatches">
+							<div
+								className="vivy-ramp"
+								style={{ background: ext.length < 2 ? rgbToHex(ext[0]) : `linear-gradient(90deg, ${ext.map(rgbToHex).join(", ")})` }}
+							/>
+						</div>
+					) : null}
+				</>
+			) : null}
 			{custom ? (
-				<div className="vivy-swatches">
+				<div className={`vivy-swatches${drag ? " dragging" : ""}`} ref={swatches}>
 					{stops.map((hex, i) => (
 						<button
 							key={i}
-							className={`vivy-swatch${editing?.i === i ? " on" : ""}`}
+							className={`vivy-swatch${editing?.i === i ? " on" : ""}${drag?.from === i ? " dragging" : ""}${drag && drag.to !== drag.from && drag.mark === i ? (drag.after ? " drop-after" : " drop-before") : ""}`}
 							style={{ background: hex }}
 							title={t("colour.change")}
 							aria-label={t("colour.n", { n: i + 1, hex })}
-							onClick={e => open(i, e.currentTarget)}
+							onPointerDown={grab(i)}
+							onClick={e => {
+								if (skipClick.current) return;
+								open(i, e.currentTarget);
+							}}
 						/>
 					))}
-					{stops.length < 9 ? (
-						<button
-							className="vivy-swatch add"
-							title={t("colour.add")}
-							aria-label={t("colour.add")}
-							onClick={e => {
-								set({ stops: [...stops, stops[stops.length - 1]] });
-								open(stops.length, e.currentTarget);
-							}}
-						>
-							+
-						</button>
-					) : null}
-					<div className="vivy-ramp" style={{ background: `linear-gradient(90deg, ${stops.join(", ")})` }} />
+					<button
+						className="vivy-swatch add"
+						title={t("colour.add")}
+						aria-label={t("colour.add")}
+						onClick={e => {
+							set({ stops: [...stops, stops[stops.length - 1]] });
+							open(stops.length, e.currentTarget);
+						}}
+					>
+						+
+					</button>
+					<div className="vivy-ramp" style={{ background: stops.length < 2 ? stops[0] : `linear-gradient(90deg, ${stops.join(", ")})` }} />
 				</div>
 			) : null}
 			<div className="vivy-tune-sub">{t("colour.follows")}</div>

@@ -97,7 +97,7 @@ export function TunePanel({ presetId, onClose }: { presetId: string; onClose: ()
 	const copy = () => {
 		const text = movedText(presetId);
 		navigator.clipboard?.writeText(text || "nothing moved").catch(() => {});
-		Spicetify.showNotification(t(text ? "panel.copied" : "panel.nothingMoved"));
+		console.info(`[vivy visualizer] ${t(text ? "panel.copied" : "panel.nothingMoved")}`);
 	};
 	const explain = (text: string, foot: string, row: HTMLElement) => {
 		const panel = panelRef.current;

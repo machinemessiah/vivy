@@ -10,14 +10,15 @@ const post = (path: string, body: object) =>
 	fetch(SERVER + path, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body) });
 
 export function report(what: object) {
+	(window as any).mm.vivyStats = what;
 	if (!DEV) return;
-	console.warn("[visualizer]", what);
-	void post("/log", what).catch(() => {});
+	///console.warn("[visualizer]", what);
+	///void post("/log", what).catch(() => {});
 }
 
 // `spicetify apply` writes the bundle, but the client reads it once at startup: this says which build runs
 export function announceBuild() {
-	if (DEV) Spicetify.showNotification(`Visualizer build ${BUILD}`);
+	if (DEV || (window as any).mm.D("vivy")) console.info(`[vivy visualizer build] ${BUILD}`);
 }
 
 let hitsWarned = false;
@@ -25,7 +26,7 @@ let hitsWarned = false;
 export function warnIfNoHits(data: TrackAudioData) {
 	if (!DEV || hitsWarned || data.hits.length > 0 || typeof data.trackInfo.rhythmstring !== "string") return;
 	hitsWarned = true;
-	Spicetify.showNotification("Visualizer: rhythm onsets unavailable, hits fall back to segments", true);
+	console.warn("[vivy visualizer] rhythm onsets unavailable, hits fall back to segments");
 }
 
 const fixed = (x: number, digits: number) => Number(x.toFixed(digits));
@@ -58,7 +59,7 @@ export function dumpAnalysis(name: string, data: TrackAudioData) {
 		])
 	})
 		.then(res => {
-			if (res.ok) Spicetify.showNotification(`Analysis dumped: ${name}`);
+			if (res.ok) console.info(`[vivy visualizer] analysis dumped: ${name}`);
 		})
 		.catch(() => {});
 }
@@ -76,6 +77,6 @@ export function markMoment(preset: string) {
 	if (lastConducted)
 		for (const [k, v] of Object.entries(lastConducted)) if (typeof v === "number") mark[k] = fixed(v, 4);
 	post("/mark", mark)
-		.then(res => Spicetify.showNotification(res.ok ? `marked ${mark.at as number}s` : "mark failed", !res.ok))
-		.catch(() => Spicetify.showNotification("mark failed: dev server not running", true));
+		.then(res => console.info(res.ok ? `[vivy visualizer] marked ${mark.at as number}s` : "mark failed: dev server not running", !res.ok))
+		.catch(() => console.warn("[vivy visualizer] mark failed: dev server not running"));
 }

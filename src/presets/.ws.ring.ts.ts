@@ -41,7 +41,7 @@ if ( tsWorksheetWatch({stringed: 'empty', type: 'expression', variable: undefine
     		const feature =  tsWorksheetWatch({stringed: 'empty', type: 'variable', variable: 'feature',  called: () => (detail && detail.preset === ringPreset.id ? FEATURE_KEYS[detail.n - 1] : undefined), line: 37});
     		if ( tsWorksheetWatch({stringed: 'empty', type: 'expression', variable: undefined,  called: () => (!feature), line: 38})) return;
     		 tsWorksheetWatch({stringed: 'empty', type: 'expression', variable: undefined,  called: () => (toggleFeature(ringPreset.id, feature)), line: 39});
-    		if ( tsWorksheetWatch({stringed: 'empty', type: 'expression', variable: undefined,  called: () => (typeof Spicetify !== "undefined"), line: 40}))  tsWorksheetWatch({stringed: 'empty', type: 'expression', variable: undefined,  called: () => (Spicetify.showNotification(`Ring ${detail!.n}: ${feature.name} ${feature.on ? "ON" : "off"}`)), line: 40});
+		 if (tsWorksheetWatch({ stringed: 'empty', type: 'expression', variable: undefined, called: () => (typeof Spicetify !== "undefined"), line: 40 })) tsWorksheetWatch({ stringed: 'empty', type: 'expression', variable: undefined, called: () => (console.info(`[vivy visualizer] Ring ${detail!.n}: ${feature.name} ${feature.on ? "ON" : "off"}`)), line: 40 });
     	})), line: 35});
 }
 

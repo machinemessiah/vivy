@@ -3,6 +3,7 @@ import { TrackAudioData } from "../audio-data";
 import { AudioSync, createSmoothClock } from "../audio-sync";
 import { DEV } from "../build-stamp";
 import { report } from "../dev";
+import { canvasColourLabel, canvasContext } from "../canvas-colour";
 import { Rgb } from "../colours";
 import { createFramePacer, frameRate, renderSize } from "../frame-rate";
 import { Preset, PresetFrame } from "../presets";
@@ -17,14 +18,16 @@ export function useFrameLoop(
 	coverRef: { readonly current: Rgb[] },
 	setMiniOpen: (open: boolean) => void
 ) {
-	const toggleRef = useRef(() => {});
+	const toggleRef = useRef(() => { });
+	const devState = DEV || (window as any).mm.D("vivy");
 
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
 		// alpha on, so a preset can leave a pixel empty and show the page behind it.
-		// a preset that paints every pixel black still looks opaque
-		const ctx = canvas.getContext("2d", { alpha: true });
+		// a preset that paints every pixel black still looks opaque.
+		// the colour space is chosen once, for every preset
+		const ctx = canvasContext(canvas, true);
 		if (!ctx) return;
 
 		// Spotify's window, or the mini window
@@ -39,14 +42,15 @@ export function useFrameLoop(
 				kept = document.createElement("canvas");
 				kept.width = canvas.width;
 				kept.height = canvas.height;
-				kept.getContext("2d")?.drawImage(canvas, 0, 0);
+				// @why - a default sRGB copy would clamp the headroom on the way through
+				canvasContext(kept, true)?.drawImage(canvas, 0, 0);
 			}
 			canvas.width = w;
 			canvas.height = h;
 			if (kept) ctx.drawImage(kept, 0, 0, w, h);
 		};
 		resize();
-		if (DEV) Spicetify.showNotification(`Visualizer canvas ${canvas.width}x${canvas.height}`);
+		if (devState) console.dodgerblue(`[vivy visualizer] canvas ${canvas.width}x${canvas.height}, ${canvasColourLabel(ctx)}`);
 		window.addEventListener("resize", resize);
 		const boxWatch = typeof ResizeObserver === "function" ? new ResizeObserver(() => resize()) : null;
 		boxWatch?.observe(canvas);
@@ -102,7 +106,7 @@ export function useFrameLoop(
 				palette: shown.slice(0, 3),
 				coverColours: shown
 			};
-			const drawStart = DEV ? performance.now() : 0;
+			const drawStart = devState ? performance.now() : 0;
 			try {
 				presetRef.current?.draw(frame);
 			} catch (err) {
@@ -110,7 +114,7 @@ export function useFrameLoop(
 				if (!drawFailed) console.error("[visualizer] draw failed", err);
 				drawFailed = true;
 			}
-			if (DEV && isPlaying) probeFrame(performance.now() - drawStart, drawStart);
+			if (devState && isPlaying) probeFrame(performance.now() - drawStart, drawStart);
 			schedule();
 		};
 		// a window nobody can see gets no animation frames, so the frame clock is the canvas's window
