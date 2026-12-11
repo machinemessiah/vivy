@@ -765,6 +765,25 @@ function create(): Preset {
 						return hslToRgb(familyHue(pal, n, liveHue, turn), s, accentLightness(s, Math.min(0.8, n.l + 0.16)));
 					})
 					: [];
+			// @what - one colour per note, blended from the middle of the palette
+			// @why - colour-by-note replaces Height, Depth and Sound; the knob still sets how far each note leaves that middle
+			const mid = paletteAt(pal, 0.5);
+			const midS = grey ? mid.s : Math.min(1, mid.s + 0.08);
+			const midRgb = hslToRgb(familyHue(pal, mid, liveHue, turn), midS, accentLightness(midS, Math.min(0.8, mid.l + 0.16)));
+			const noteMix: Rgb[] | null = FEATURES.notes.on && K.NOTE_COLOUR > 0.01 && noteRgb.length === 12
+				? noteRgb.map(n => {
+					const m = K.NOTE_COLOUR;
+					return { r: midRgb.r + (n.r - midRgb.r) * m, g: midRgb.g + (n.g - midRgb.g) * m, b: midRgb.b + (n.b - midRgb.b) * m };
+				})
+				: null;
+			const conicOf = (colors: Rgb[], ox: number, scaleRgb = 1, stopAlpha = 1) => {
+				const grad = ctx.createConicGradient(ANGLE[0], ox, cy);
+				const stop = (c: Rgb) => rgbString({ r: c.r * scaleRgb, g: c.g * scaleRgb, b: c.b * scaleRgb }, stopAlpha);
+				for (let f = 0; f < 12; f++) grad.addColorStop(f / 12, stop(colors[f]));
+				// @why - offset 0 and offset 1 are the same ray, so that ray has to be the first note's colour at both ends
+				grad.addColorStop(0.999, stop(colors[0]));
+				return grad;
+			};
 
 			// a hole is open only while one of the opacity knobs has moved. At 1 the page stays covered.
 			setCanvasHoles(K.SKY < 1 || K.BELOW < 1 || K.UNDER < 1);
@@ -893,7 +912,7 @@ function create(): Preset {
 			//   flat     how much of its height it still has (what has been played sinks)
 			//   alpha    the line's strength
 			//   glint    how brightly its body is lit from "now" (4)
-			const row = (data: Float32Array, z: number, flat: number, alpha: number, lineWidth: number, lean: number, level: number, glint: number, turned = 0, dir = 1) => {
+			const row = (data: Float32Array, z: number, flat: number, alpha: number, lineWidth: number, lean: number, level: number, glint: number, turned = 0, dir = 1, byNote = false) => {
 				const rBase = radiusAt(z);
 				const lift = liftOf(z, flat);
 				// beyond FINE_UNTIL every other point is drawn, and a ring so small that its points are under a pixel
@@ -926,14 +945,6 @@ function create(): Preset {
 				traceBaseline();
 				ctx.closePath();
 
-				// ---- 3. colour by height, the ring's own colour ----
-				// hue is the section's, depth removes saturation (haze), the ring's loudness sets lightness
-				const far = Math.max(0, Math.min(1, (z - K.Z_NOW) / (zFar - K.Z_NOW)));
-				const base = tint(rel(level), 1 - far);
-				const sat = base.s * 0.9 * (FEATURES.height.on ? 1 - far * 0.45 : 1);
-				const hue = familyHue(pal, base, lean, turned);
-				const rgb = hslToRgb(hue, sat, base.l * (FEATURES.height.on ? 0.42 + level * 0.5 : 0.55 + level * 0.6));
-
 				// ---- 4. lit mountains ----
 				// body faintly lit from the crest inward: the light goes in the colour, never the alpha, or it stops hiding
 				// the rings behind. Kept dim so the glow pass leaves it alone.
@@ -952,6 +963,30 @@ function create(): Preset {
 				const gx = centerAt(z);
 				// the lit colour sits on the crest, whichever side of the baseline that is
 				const crestR = Math.max(1, rBase + dir * lift * 1.1);
+				// @what - colour by note, around this ring
+				// @why - the crest and the lit body take the note colours; Height, Depth, Sound and colour-by-height do not
+				if (byNote && noteMix) {
+					if (FEATURES.lit.on && glint > 0.03 && Math.abs(crestR - rBase) > 0.5) ctx.fillStyle = conicOf(noteMix, gx, glint, solid);
+					else ctx.fillStyle = rgbString(BLACK, solid);
+					ctx.fill("evenodd");
+					if (alpha < 0.004) return;
+					ctx.beginPath();
+					first.on = true;
+					traceCrest();
+					ctx.closePath();
+					ctx.lineWidth = lineWidth;
+					ctx.strokeStyle = conicOf(noteMix, gx, 1, alpha);
+					ctx.stroke();
+					return;
+				}
+
+				// ---- 3. colour by height, the ring's own colour ----
+				// hue is the section's, depth removes saturation (haze), the ring's loudness sets lightness
+				const far = Math.max(0, Math.min(1, (z - K.Z_NOW) / (zFar - K.Z_NOW)));
+				const base = tint(rel(level), 1 - far);
+				const sat = base.s * 0.9 * (FEATURES.height.on ? 1 - far * 0.45 : 1);
+				const hue = familyHue(pal, base, lean, turned);
+				const rgb = hslToRgb(hue, sat, base.l * (FEATURES.height.on ? 0.42 + level * 0.5 : 0.55 + level * 0.6));
 				const litInner = crestR < rBase;
 				if (FEATURES.lit.on && glint > 0.03 && Math.abs(crestR - rBase) > 0.5) {
 					const body = ctx.createRadialGradient(gx, cy, Math.min(rBase, crestR), gx, cy, Math.max(rBase, crestR));
@@ -1001,7 +1036,7 @@ function create(): Preset {
 				for (let k = 0; k < 12; k++) strandW[k] += ((shown && target[LEVEL] > 0 ? (now ? Math.pow(now.pitches[k], 1.5) : 0.35) : 0) - strandW[k]) * (isPlaying ? chase : 1);
 			}
 			// the body takes its place in the terrain; the line is drawn last, over the rows in front of it
-			const drawLive = () => row(live, K.Z_NOW, 1, 0, 1, liveHue, live[LEVEL], 0.14 + c.energy * 0.3, turn, dirOf(rowBefore(viewTime)));
+			const drawLive = () => row(live, K.Z_NOW, 1, 0, 1, liveHue, live[LEVEL], 0.14 + c.energy * 0.3, turn, dirOf(rowBefore(viewTime)), true);
 
 			// ---- a sound has just been played: the mountains as they stand now are its echo ---------------------
 			const segs = shown?.segments;
@@ -1024,13 +1059,8 @@ function create(): Preset {
 				echo.age = 0;
 				echo.amp = Math.min(1.2, Math.pow(10, seg.loudness_max / 20) / (shown?.hitScale || 0.56));
 				// @why - painted from this copy for the rest of its life, so a later key or palette does not recolour it
-				echo.rgb = liveRgb;
-				echo.notes = FEATURES.notes.on && K.NOTE_COLOUR > 0.01
-					? noteRgb.map(n => {
-						const m = K.NOTE_COLOUR;
-						return { r: liveRgb.r + (n.r - liveRgb.r) * m, g: liveRgb.g + (n.g - liveRgb.g) * m, b: liveRgb.b + (n.b - liveRgb.b) * m };
-					})
-					: null;
+				echo.rgb = noteMix ? midRgb : liveRgb;
+				echo.notes = noteMix ? noteMix.map(c => ({ r: c.r, g: c.g, b: c.b })) : null;
 				echoes.push(echo);
 			}
 			played = count;
@@ -1120,7 +1150,8 @@ function create(): Preset {
 					level,
 					near * (0.06 + c.energy * 0.22),
 					0,
-					dirOf(n)
+					dirOf(n),
+					true
 				);
 			}
 			if (!liveDrawn) {
@@ -1138,27 +1169,10 @@ function create(): Preset {
 			const atNow = (i: number, height: number) => place(K.Z_NOW, ANGLE[i], dirNow * height * liftNow);
 			// 9. colour by note: one conic gradient around the ring, a stop at each lane, opaque (the alpha is set on the context).
 			// Built again for the filled line, because that fill is painted after the bank is undone and put back.
-			const makeNoteGrad = () => {
-				if (!(FEATURES.notes.on && K.NOTE_COLOUR > 0.01)) return null;
-				const grad = ctx.createConicGradient(ANGLE[0], centerAt(K.Z_NOW), cy);
-				const m = K.NOTE_COLOUR;
-				const colorOf = (f: number) => {
-					const n = noteRgb[f];
-					return { r: liveRgb.r + (n.r - liveRgb.r) * m, g: liveRgb.g + (n.g - liveRgb.g) * m, b: liveRgb.b + (n.b - liveRgb.b) * m };
-				};
-				for (let f = 0; f < 12; f++) grad.addColorStop(f / 12, rgbString(colorOf(f)));
-				// @why - offset 0 and offset 1 are the same ray, so that ray has to be the first note's colour at both ends
-				grad.addColorStop(0.999, rgbString(colorOf(0)));
-				return grad;
-			};
+			const makeNoteGrad = () => (noteMix ? conicOf(noteMix, centerAt(K.Z_NOW)) : null);
 			const noteGrad = makeNoteGrad();
 			// the echo keeps the stops it was born with; the gradient is rebuilt at the ring's center, which moves
-			const gradFrom = (colors: Rgb[]) => {
-				const grad = ctx.createConicGradient(ANGLE[0], centerAt(K.Z_NOW), cy);
-				for (let f = 0; f < 12; f++) grad.addColorStop(f / 12, rgbString(colors[f]));
-				grad.addColorStop(0.999, rgbString(colors[0]));
-				return grad;
-			};
+			const gradFrom = (colors: Rgb[]) => conicOf(colors, centerAt(K.Z_NOW));
 			ctx.save();
 			ctx.globalCompositeOperation = "lighter";
 			for (let e = echoes.length - 1; e >= 0; e--) {
